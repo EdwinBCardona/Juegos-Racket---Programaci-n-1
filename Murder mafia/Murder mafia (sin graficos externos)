@@ -1,0 +1,690 @@
+(require (lib "graphics.ss" "graphics"))
+
+(open-graphics)
+;ventana..............................................................
+(define ancho 700)
+(define alto 320)
+(define ventana (open-viewport "Murder Mafia - Basico" ancho alto))
+(define buffer (open-pixmap "Buffer" ancho alto))
+;.....................................................................
+
+; Estado del juego...................................................
+(define distancia-seguimiento 65)
+(define x-lider-pantalla 350)
+(define x-seguidor-pantalla (- x-lider-pantalla distancia-seguimiento))
+(define avance-mundo 0)
+(define meta-mundo 2650)
+(define x-trono-base 3000)
+(define velocidad-camina 3)
+(define rol 'asesino) ;; 'asesino o 'capo
+(define carga-jugador 0)
+(define carga-rival 0)
+(define carga-maxima 100)
+(define umbral-atrapar 93)
+(define velocidad-rival 1)
+(define manteniendo-clic? false)
+(define mirando? false)
+(define contador-mirada 0)
+(define asesinos-atrapados 0)
+(define estado 'jugando) ;; 'jugando, 'transicion, 'fin-juego, 'perdio
+(define tipo-transicion 'ninguna) ;; 'golpe-capo o 'atrapar-rival
+(define tiempo-transicion 0)
+(define x-captura-asesino 350)
+(define y-captura-asesino 170)
+(define trampa-activa? false)
+(define y-trampa 40)
+(define velocidad-trampa 3)
+(define pausado? false)
+(define (es-novia?)
+  (equal? color-rival-cuerpo "pink"))
+(define novia-eliminada? false)
+
+(define (color-torso-aleatorio)
+  (define n (if novia-eliminada? (random 5) (random 6)))
+  (if (= n 0) "red"
+      (if (= n 1) "blue"
+          (if (= n 2) "yellow"
+              (if (= n 3) "black"
+                  (if (= n 4) "silver"
+                      "pink"))))))
+(define (clic-en-rectangulo? pos x y w h)
+  (and (>= (posn-x pos) x)
+       (<= (posn-x pos) (+ x w))
+       (>= (posn-y pos) y)
+       (<= (posn-y pos) (+ y h))))
+;......................................................................
+
+; Colores del jugador y del rival para poder heredarlos al tomar el trono
+(define color-jugador-cuerpo "royalblue")
+(define color-jugador-cabeza "peachpuff")
+(define color-rival-cuerpo "darkslategray")
+(define color-rival-cabeza "peachpuff")
+(define color-lider-cuerpo "firebrick")
+(define color-lider-cabeza "peachpuff")
+;.........................................................................
+
+;refrescar el ventana.....................................................
+(define (limpiar-buffer)
+  ((draw-solid-rectangle buffer) (make-posn 0 0) ancho alto "white"))
+;.........................................................................
+
+;marcas del piso que se mueven con el fondo..............................
+(define (dibujar-marcas-piso idx)
+  (define offset (modulo avance-mundo 80))
+  (define x-marca (- (* idx 80) offset))
+  (if (< idx 11)
+      (begin
+        ((draw-line buffer)
+         (make-posn x-marca 220)
+         (make-posn (- x-marca 25) 320)
+         "darkgray")
+        (dibujar-marcas-piso (+ idx 1)))
+      (void)))
+
+;el escenario.............................................................
+(define (dibujar-escenario)
+  (define x-trono-pantalla (- x-trono-base avance-mundo))
+  ((draw-solid-rectangle buffer) (make-posn 0 220) ancho 100 "lightgray")
+  ((draw-line buffer) (make-posn 0 220) (make-posn ancho 220) "black")
+  (dibujar-marcas-piso 0)
+  (if (and (> x-trono-pantalla -60) (< x-trono-pantalla (+ ancho 60)))
+      (begin
+        ((draw-solid-rectangle buffer) (make-posn x-trono-pantalla 150) 45 70 "gold")
+        ((draw-string buffer) (make-posn (+ x-trono-pantalla 2) 142) "TRONO" "black"))
+      (void)))
+;.........................................................................
+
+;el delineado de la barra verde...........................................
+(define (dibujar-barra x y valor max-val color-barra)
+  ((draw-rectangle buffer) (make-posn x y) 50 10 "black")
+  (if (> valor 0)
+      ((draw-solid-rectangle buffer)
+       (make-posn (+ x 1) (+ y 1))
+       (min 48 (quotient (* 48 valor) max-val))
+       8
+       color-barra)
+      (void)))
+;..........................................................................
+
+;calcular el camino al trono...............................................
+(define (restante-al-trono)
+  (max 0 (- meta-mundo avance-mundo)))
+
+(define (total-camino-trono)
+  (max 1 meta-mundo))
+
+(define (fraccion-trono)
+  (quotient (* 238 (restante-al-trono))
+            (total-camino-trono)))
+;..........................................................................
+
+;la barra verde............................................................
+(define (dibujar-barra-superior)
+  ((draw-rectangle buffer) (make-posn 200 20) 240 14 "black")
+  (if (eq? rol 'asesino)
+      (begin
+        (if (> carga-jugador 0)
+            ((draw-solid-rectangle buffer)
+             (make-posn 201 21)
+             (min 238 (quotient (* 238 carga-jugador) carga-maxima))
+             12
+             "green")
+            (void))
+        ((draw-string buffer) (make-posn 450 30) "Ataque" "black"))
+      (begin
+        (if (> (fraccion-trono) 0)
+            ((draw-solid-rectangle buffer)
+             (make-posn 201 21)
+             (min 238 (fraccion-trono))
+             12
+             "green")
+            (void))
+        ((draw-string buffer) (make-posn 450 30) "CAMINO AL TRONO" "black"))))
+;..............................................................................
+
+;graficar cuando se tiene poder................................................
+(define (dibujar-corazon x y)
+  ((draw-solid-ellipse buffer) (make-posn x y) 22 22 "deeppink")
+  ((draw-solid-ellipse buffer) (make-posn (+ x 18) y) 22 22 "deeppink")
+  ((draw-solid-polygon buffer)
+   (list (make-posn (+ x 1) (+ y 16))
+         (make-posn (+ x 39) (+ y 16))
+         (make-posn (+ x 20) (+ y 40)))
+   (make-posn 0 0)
+   "deeppink"))
+(define (dibujar-lider)
+  (define es-jugador? (eq? rol 'capo))
+  (define en-trono? (and es-jugador? (eq? estado 'fin-juego)))
+  (define x-pos
+    (if en-trono?
+        (+ (- x-trono-base avance-mundo) 22)
+        x-lider-pantalla))
+  (define dy
+    (if en-trono?
+        -70
+        0))
+  (define cuerpo-act
+    (if es-jugador?
+        color-jugador-cuerpo
+        (if mirando? "crimson" color-lider-cuerpo)))
+  (define cabeza-act
+    (if es-jugador?
+        color-jugador-cabeza
+        color-lider-cabeza))
+  ((draw-solid-rectangle buffer) (make-posn (- x-pos 15) (+ 165 dy)) 30 55 cuerpo-act)
+  ((draw-solid-ellipse buffer) (make-posn (- x-pos 14) (+ 135 dy)) 28 28 cabeza-act)
+  ((draw-solid-rectangle buffer) (make-posn (- x-pos 12) (+ 125 dy)) 24 10 "gold")
+  (if en-trono?
+      (if (not novia-eliminada?)
+          (let ((x-novia (- x-pos 45)))
+            ;; Cabellera de la novia en el suelo junto al trono
+            ((draw-solid-ellipse buffer)
+             (make-posn (- x-novia 16) 138)
+             32
+             34
+             "saddlebrown")
+            ((draw-solid-rectangle buffer)
+             (make-posn (- x-novia 16) 152)
+             32
+             26
+             "saddlebrown")
+            ;; Torso rosa y cabeza de la novia
+            ((draw-solid-rectangle buffer)
+             (make-posn (- x-novia 14) 170)
+             28
+             50
+             "pink")
+            ((draw-solid-ellipse buffer)
+             (make-posn (- x-novia 12) 142)
+             24
+             24
+             color-rival-cabeza)
+            ;; Corazon flotando entre el capo en el trono y la novia
+            (dibujar-corazon (- x-pos 42) 65))
+          (void))
+      (cond
+        ((and (not es-jugador?) (not mirando?) (>= contador-mirada 42))
+         ((draw-string buffer) (make-posn (- x-pos 48) 112) "lo voy a atrapar!" "red"))
+        (mirando?
+         ((draw-string buffer) (make-posn (- x-pos 28) 112) "¡MIRA!" "red"))
+        (else
+         ((draw-string buffer) (make-posn (- x-pos 32) 112) "De espaldas" "dimgray")))))
+;................................................................................
+
+;graficar traidor o novia........................................................
+(define (dibujar-seguidor)
+  (if (eq? estado 'fin-juego)
+      (void)
+      (begin
+        ;; Si es la novia (rosa) y eres capo, dibujamos la cabellera detrás de la cabeza
+        (if (and (not (eq? rol 'asesino)) (es-novia?))
+            (begin
+              ((draw-solid-ellipse buffer)
+               (make-posn (- x-seguidor-pantalla 16) 138)
+               32
+               34
+               "saddlebrown")
+              ((draw-solid-rectangle buffer)
+               (make-posn (- x-seguidor-pantalla 16) 152)
+               32
+               26
+               "saddlebrown"))
+            (void))
+        ;; Cuerpo
+        ((draw-solid-rectangle buffer)
+         (make-posn (- x-seguidor-pantalla 14) 170)
+         28
+         50
+         (if (eq? rol 'asesino) color-jugador-cuerpo color-rival-cuerpo))
+        ;; Cabeza
+        ((draw-solid-ellipse buffer)
+         (make-posn (- x-seguidor-pantalla 12) 142)
+         24
+         24
+         (if (eq? rol 'asesino) color-jugador-cabeza color-rival-cabeza))
+        ;; Mensaje al acercarse al umbral
+        (if (and (not (eq? rol 'asesino)) (>= carga-rival umbral-atrapar))
+            ((draw-string buffer)
+             (make-posn (- x-seguidor-pantalla 35) 122)
+             (if (es-novia?) "cariño!" "lo voy a matar!")
+             (if (es-novia?) "deeppink" "red"))
+            (void)))))
+;................................................................................
+
+;llegar al poder, capturar traidores o recibir beso............................
+(define (dibujar-transicion)
+  (cond
+    ((eq? tipo-transicion 'golpe-capo)
+     (begin
+       ((draw-rectangle buffer) (make-posn (- x-lider-pantalla 24) 120) 48 108 "gold")
+       ((draw-string buffer)
+        (make-posn 165 85)
+        "¡GOLPE! Tomas los colores del capo y subes al trono"
+        "darkgreen")))
+    ((eq? tipo-transicion 'beso-novia)
+     (begin
+       ;; Dibujo de un corazon (dos circulos arriba y un triangulo abajo)
+       ((draw-solid-ellipse buffer) (make-posn 295 85) 22 22 "deeppink")
+       ((draw-solid-ellipse buffer) (make-posn 313 85) 22 22 "deeppink")
+       ((draw-solid-polygon buffer)
+        (list (make-posn 296 101)
+              (make-posn 334 101)
+              (make-posn 315 125))
+        (make-posn 0 0)
+        "deeppink")
+       ((draw-string buffer)
+        (make-posn 298 75)
+        "¡BESO!"
+        "deeppink")))
+    ((eq? tipo-transicion 'atrapar-rival)
+     (if (> tiempo-transicion 14)
+         (begin
+           ;; Dos personajes mas altos (torso negro y cabeza) detras del rival
+           ((draw-solid-rectangle buffer)
+            (make-posn (- x-seguidor-pantalla 36) 140)
+            32
+            80
+            "black")
+           ((draw-solid-ellipse buffer)
+            (make-posn (- x-seguidor-pantalla 34) 112)
+            26
+            26
+            color-rival-cabeza)
+           ((draw-solid-rectangle buffer)
+            (make-posn (+ x-seguidor-pantalla 20) 140)
+            32
+            80
+            "black")
+           ((draw-solid-ellipse buffer)
+            (make-posn (+ x-seguidor-pantalla 22) 112)
+            26
+            26
+            color-rival-cabeza)
+           ;; Cabellera si es la novia
+           (if (es-novia?)
+               (begin
+                 ((draw-solid-ellipse buffer)
+                  (make-posn (- x-seguidor-pantalla 16) 138)
+                  32
+                  34
+                  "saddlebrown")
+                 ((draw-solid-rectangle buffer)
+                  (make-posn (- x-seguidor-pantalla 16) 152)
+                  32
+                  26
+                  "saddlebrown"))
+               (void))
+           ;; Redibujamos al rival por delante
+           ((draw-solid-rectangle buffer)
+            (make-posn (- x-seguidor-pantalla 14) 170)
+            28
+            50
+            color-rival-cuerpo)
+           ((draw-solid-ellipse buffer)
+            (make-posn (- x-seguidor-pantalla 12) 142)
+            24
+            24
+            color-rival-cabeza))
+         (begin
+           ;; Pantalla gris con el rival/novia en coordenada aleatoria
+           ((draw-solid-rectangle buffer) (make-posn 0 0) ancho alto "gray")
+           (if (es-novia?)
+               (begin
+                 ((draw-solid-ellipse buffer)
+                  (make-posn (- x-captura-asesino 16) (- y-captura-asesino 32))
+                  32
+                  34
+                  "saddlebrown")
+                 ((draw-solid-rectangle buffer)
+                  (make-posn (- x-captura-asesino 16) (- y-captura-asesino 18))
+                  32
+                  26
+                  "saddlebrown"))
+               (void))
+           ((draw-solid-rectangle buffer)
+            (make-posn (- x-captura-asesino 14) y-captura-asesino)
+            28
+            50
+            color-rival-cuerpo)
+           ((draw-solid-ellipse buffer)
+            (make-posn (- x-captura-asesino 12) (- y-captura-asesino 28))
+            24
+            24
+            color-rival-cabeza)
+           ((draw-string buffer)
+            (make-posn 180 65)
+            (if (es-novia?) "¿¡ASESINA ATRAPADA!?" "¡ASESINO ATRAPADO!")
+            "black"))))))
+;................................................................................
+
+;trampa del techo cuando eres capo...............................................
+(define (dibujar-trampa)
+  (if (and (eq? rol 'capo) trampa-activa?)
+      (begin
+        ;; Hilo o soporte desde la barra hasta el bloque
+        ((draw-line buffer)
+         (make-posn x-lider-pantalla 34)
+         (make-posn x-lider-pantalla y-trampa)
+         "black")
+        ;; Rectangulo que cae
+        ((draw-solid-rectangle buffer)
+         (make-posn (- x-lider-pantalla 18) y-trampa)
+         36
+         20
+         "saddlebrown")
+        ((draw-string buffer)
+         (make-posn (- x-lider-pantalla 28) (+ y-trampa 14))
+         "¡CUIDADO!"
+         "white"))
+      (void)))
+
+(define (actualizar-trampa)
+  (if (and (eq? rol 'capo) (eq? estado 'jugando))
+      (if trampa-activa?
+          (if mirando?
+              ;; Si miras atras, esquivas la trampa y desaparece
+              (set! trampa-activa? false)
+              ;; Si sigues caminando sin mirar, sigue cayendo
+              (begin
+                (set! y-trampa (+ y-trampa velocidad-trampa))
+                ;; La cabeza del lider empieza en y = 135; el bloque mide 20 de alto (135 - 20 = 115)
+                (if (>= y-trampa 115)
+                    (begin
+                      (set! trampa-activa? false)
+                      (set! manteniendo-clic? false)
+                      (set! estado 'perdio))
+                    (void))))
+          ;; Si no hay trampa activa, rara vez aparece una (1 de cada 120 frames aprox.)
+          (if (= (random 120) 0)
+              (begin
+                (set! trampa-activa? true)
+                (set! y-trampa 40))
+              (void)))
+      (set! trampa-activa? false)))
+;................................................................................
+
+;interfaz........................................................................
+(define (dibujar-hud)
+  ((draw-string buffer)
+   (make-posn 20 32)
+   (string-append "Rol: "
+                  (symbol->string rol)
+                  " | Atrapados: "
+                  (number->string asesinos-atrapados))
+   "dimgray")
+  (dibujar-barra-superior)
+  
+  ;; Boton de PAUSA en la esquina superior derecha
+  ((draw-solid-rectangle buffer) (make-posn 615 12) 70 26 "darkslategray")
+  ((draw-rectangle buffer) (make-posn 615 12) 70 26 "black")
+  ((draw-string buffer) (make-posn 628 29) "PAUSA" "white")
+  
+  (if (eq? estado 'transicion)
+      (dibujar-transicion)
+      (void))
+  (if (eq? estado 'fin-juego)
+      ((draw-string buffer)
+       (make-posn 230 48)
+       "¡LLEGASTE AL TRONO! FIN DEL JUEGO"
+       "darkgreen")
+      (void))
+  (if (eq? estado 'perdio)
+      (begin
+        ((draw-string buffer)
+         (make-posn 280 85)
+         "¡TE ELIMINARON!"
+         "red")
+        ((draw-string buffer)
+         (make-posn 225 53)
+         "Presiona PAUSA arriba a la derecha para reiniciar"
+         "black"))
+      (void))
+  
+  ;; Carteles cuando el juego esta en pausa
+  (if pausado?
+      (begin
+        ;; Cartel CONTINUAR
+        ((draw-solid-rectangle buffer) (make-posn 275 115) 150 35 "forestgreen")
+        ((draw-rectangle buffer) (make-posn 275 115) 150 35 "black")
+        ((draw-string buffer) (make-posn 312 137) "CONTINUAR" "white")
+        
+        ;; Cartel REINICIAR
+        ((draw-solid-rectangle buffer) (make-posn 275 165) 150 35 "firebrick")
+        ((draw-rectangle buffer) (make-posn 275 165) 150 35 "black")
+        ((draw-string buffer) (make-posn 315 187) "REINICIAR" "white"))
+      (void)))
+;................................................................................
+
+;cambio del gameplay al tomar el poder...........................................
+(define (iniciar-transicion-golpe-capo)
+  ; Tomas los colores del capo caído al pasar a ser líder
+  (set! color-jugador-cuerpo color-lider-cuerpo)
+  (set! color-jugador-cabeza color-lider-cabeza)
+  (set! color-rival-cuerpo (color-torso-aleatorio))
+  (set! avance-mundo 0)
+  (set! rol 'capo)
+  (set! carga-jugador 0)
+  (set! carga-rival 4)
+  (set! manteniendo-clic? false)
+  (set! mirando? false)
+  (set! contador-mirada 0)
+  (set! tipo-transicion 'golpe-capo)
+  (set! tiempo-transicion 30)
+  (set! estado 'transicion))
+;...............................................................
+
+;capturar.......................................................
+(define (iniciar-transicion-captura)
+  (if (es-novia?)
+      (set! novia-eliminada? true)
+      (void))
+  (set! asesinos-atrapados (+ asesinos-atrapados 1))
+  (set! x-captura-asesino (+ 80 (random 541)))
+  (set! y-captura-asesino (+ 90 (random 171)))
+  (set! carga-rival 0)
+  (set! mirando? false)
+  (set! contador-mirada 0)
+  (set! trampa-activa? false)
+  (set! tipo-transicion 'atrapar-rival)
+  (set! tiempo-transicion 28)
+  (set! estado 'transicion))
+
+(define (iniciar-transicion-beso)
+  (set! carga-rival 0)
+  (set! mirando? false)
+  (set! contador-mirada 0)
+  (set! trampa-activa? false)
+  (set! tipo-transicion 'beso-novia)
+  (set! tiempo-transicion 28)
+  (set! estado 'transicion))
+
+(define (actualizar-transicion)
+  (set! tiempo-transicion (- tiempo-transicion 1))
+  (if (<= tiempo-transicion 0)
+      (begin
+        ;; Al terminar tanto una captura como un beso, aparece un nuevo personaje
+        (if (or (eq? tipo-transicion 'atrapar-rival)
+                (eq? tipo-transicion 'beso-novia))
+            (set! color-rival-cuerpo (color-torso-aleatorio))
+            (void))
+        (set! tipo-transicion 'ninguna)
+        (set! estado 'jugando))
+      (void)))
+;.................................................................
+
+;mirada del que esta en el poder (no tu)..............................
+(define (actualizar-camina-y-mirada)
+  (if (eq? rol 'asesino)
+      (begin
+        (set! contador-mirada (+ contador-mirada 1))
+        (cond
+          ((and (not mirando?) (> contador-mirada 65))
+           (set! mirando? true)
+           (set! contador-mirada 0))
+          ((and mirando? (> contador-mirada 22))
+           (set! mirando? false)
+           (set! contador-mirada 0))))
+      (if mirando?
+          (begin
+            (set! contador-mirada (+ contador-mirada 1))
+            (if (> contador-mirada 18)
+                (begin
+                  (set! mirando? false)
+                  (set! contador-mirada 0))
+                (void)))
+          (void)))
+  (if (not mirando?)
+      (begin
+        (set! avance-mundo (+ avance-mundo velocidad-camina))
+        (cond
+          ((and (eq? rol 'capo) (>= avance-mundo meta-mundo))
+           (set! avance-mundo meta-mundo)
+           (set! manteniendo-clic? false)
+           (set! estado 'fin-juego))
+          ((and (not (eq? rol 'capo)) (> avance-mundo meta-mundo))
+           (set! avance-mundo 0))
+          (else
+           (void))))
+      (void)))
+;..................................................................
+
+;nuevo asesino.....................................................
+(define (actualizar-rival-como-capo)
+  (if (and (eq? rol 'capo) (eq? estado 'jugando))
+      (if mirando?
+          (if (>= carga-rival umbral-atrapar)
+              (iniciar-transicion-captura)
+              (void))
+          (begin
+            (set! carga-rival (+ carga-rival velocidad-rival))
+            (if (>= carga-rival carga-maxima)
+                (if (es-novia?)
+                    ;; Si es la novia y llega al maximo sin ser atrapada, te da un beso
+                    (iniciar-transicion-beso)
+                    ;; Si es otro color, te elimina
+                    (begin
+                      (set! manteniendo-clic? false)
+                      (set! estado 'perdio)))
+                (void))))
+      (void)))
+
+;reiniciar...................................................
+(define (reiniciar-juego)
+  (set! avance-mundo 0)
+  (set! rol 'asesino)
+  (set! color-jugador-cuerpo "royalblue")
+  (set! color-jugador-cabeza "peachpuff")
+  (set! color-rival-cuerpo (color-torso-aleatorio))
+  (set! carga-jugador 0)
+  (set! carga-rival 0)
+  (set! pausado? false)
+  (set! manteniendo-clic? false)
+  (set! mirando? false)
+  (set! contador-mirada 0)
+  (set! asesinos-atrapados 0)
+  (set! tipo-transicion 'ninguna)
+  (set! tiempo-transicion 0)
+  (set! estado 'jugando))
+;........................................................................
+
+;puñalada cuando no tienes el poder......................................
+(define (cargar-como-asesino)
+  (if mirando?
+      (begin
+        (set! manteniendo-clic? false)
+        (set! estado 'perdio))
+      (begin
+        (set! carga-jugador (min carga-maxima (+ carga-jugador 2)))
+        (if (>= carga-jugador carga-maxima)
+            (iniciar-transicion-golpe-capo)
+            (void)))))
+;........................................................................
+
+;mirar atras cuando tienes el poder......................................
+(define (girar-como-capo)
+  (set! mirando? true)
+  (set! contador-mirada 0)
+  (if (>= carga-rival umbral-atrapar)
+      (iniciar-transicion-captura)
+      (set! carga-rival 0)))
+;........................................................................
+
+;leer clicks.............................................................
+(define (procesar-clic-presionado pos)
+  (cond
+    ;; 1. Clic en el boton PAUSA (esquina superior derecha: x=615..685, y=12..38)
+    ((clic-en-rectangulo? pos 615 12 70 26)
+     (set! manteniendo-clic? false)
+     (set! pausado? (not pausado?)))
+    
+    ;; 2. Si el juego esta pausado, revisar clics en los carteles del menu
+    (pausado?
+     (cond
+       ;; Cartel CONTINUAR (x=275..425, y=115..150)
+       ((clic-en-rectangulo? pos 275 115 150 35)
+        (set! pausado? false))
+       ;; Cartel REINICIAR (x=275..425, y=165..200)
+       ((clic-en-rectangulo? pos 275 165 150 35)
+        (reiniciar-juego))
+       (else (void))))
+    
+    ;; 3. Si NO esta pausado y se esta jugando, accion normal del jugador
+    ((eq? estado 'jugando)
+     (if (eq? rol 'asesino)
+         (set! manteniendo-clic? true)
+         (girar-como-capo)))
+    
+    (else (void))))
+
+(define (procesar-clic-soltado)
+  (set! manteniendo-clic? false))
+
+(define (leer-clics-pendientes)
+  (define ev-press (ready-mouse-click ventana))
+  (if ev-press
+      (begin
+        (procesar-clic-presionado (mouse-click-posn ev-press))
+        (leer-clics-pendientes))
+      (void))
+  (define ev-release (ready-mouse-release ventana))
+  (if ev-release
+      (begin
+        (procesar-clic-soltado)
+        (leer-clics-pendientes))
+      (void)))
+;..........................................................................
+
+;el juego...............................................................
+(define (bucle-juego)
+  (leer-clics-pendientes)
+  (if (not pausado?)
+      (cond
+        ((eq? estado 'jugando)
+         (begin
+           (actualizar-camina-y-mirada)
+           (if (eq? rol 'asesino)
+               (if (and manteniendo-clic? (eq? estado 'jugando))
+                   (cargar-como-asesino)
+                   (if (> carga-jugador 0)
+                       (set! carga-jugador (max 0 (- carga-jugador 2)))
+                       (void)))
+               (void))
+           (actualizar-rival-como-capo)
+           (actualizar-trampa)))
+        ((eq? estado 'transicion)
+         (actualizar-transicion))
+        (else
+         (void)))
+      (void))
+  (limpiar-buffer)
+  (dibujar-escenario)
+  (dibujar-lider)
+  (dibujar-seguidor)
+  (dibujar-trampa)
+  (dibujar-hud)
+  (copy-viewport buffer ventana)
+  (sleep 0.05)
+  (bucle-juego))
+;........................................................................
+
+(bucle-juego)
