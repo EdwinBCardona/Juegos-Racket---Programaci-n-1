@@ -1,0 +1,678 @@
+;=====================================================================
+;                    PROYECTO FINAL - PARKING ELKIN
+;              Juego inspirado en Parking Mania (Friv)
+;                   Desarrollado por Elkin Giraldo
+;=====================================================================
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  INDICE PARA LA SUSTENTACION
+;★  Presiona Ctrl+F, escribe el codigo (con corchetes) y te lleva ahi
+;★
+;★  [V1]  Velocidad de las patrullas
+;★  [V2]  Velocidad general del juego (pausa)
+;★  [W1]  Tamano de la ventana
+;★  [C1]  Carro rojo (carro principal)
+;★  [C2]  Color de los carros parqueados
+;★  [M1]  Mapas de los niveles (matrices)
+;★  [P1]  Carril de las patrullas
+;★  [P2]  Donde se devuelven las patrullas
+;★  [T1]  Teclas y movimiento del carro
+;★  [CH]  Choques
+;★  [CH2] Chocaste: repetir el nivel
+;★  [G1]  Ganar y pasar de nivel
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+
+
+
+(require (lib "graphics.ss" "graphics"))                        ;Importa la libreria grafica
+(open-graphics)                                                  ;Abre la libreria
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [W1] TAMANO DE LA VENTANA
+;★  800 = ancho, 600 = alto (en pixeles)
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+(define ventana (open-viewport "PROYECTO ELKIN" 800 600))        ;Crea la ventana del juego (800 de ancho y 600 de alto)
+
+
+;---------------------------------------------------------------------
+;VARIABLES GENERALES DEL JUEGO
+;---------------------------------------------------------------------
+(define nivel 1)              ;En que nivel va el jugador (se cambia con set! al ganar)
+(define total 0)              ;Suma de los movimientos de todos los niveles ganados
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [V2] VELOCIDAD GENERAL DEL JUEGO
+;★  pausa = segundos de cada vuelta del juego
+;★  Afecta TODO (patrullas y revision de teclas)
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+(define pausa 0.05)           ;Segundos que espera cada vuelta del juego
+(define columna-carril-v 8)   ;Columna por donde sube y baja la patrulla vertical (nivel 3)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [P1] CARRIL DE LAS PATRULLAS
+;★  En que fila anda la patrulla horizontal (ver tambien [P2])
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;FILA DEL CARRIL: por donde anda la patrulla horizontal
+;  nivel 2 -> fila 6        nivel 3 -> fila 7
+;---------------------------------------------------------------------
+(define (fila-carril)
+  (cond
+    ((= nivel 2) 6)
+    (else 7)
+  )
+)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [V1] VELOCIDAD DE LAS PATRULLAS
+;★  Numero MAS PEQUENO = patrullas MAS RAPIDAS
+;★  Numero MAS GRANDE  = patrullas MAS LENTAS
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;VELOCIDAD DE LAS PATRULLAS: cada cuantas vueltas avanzan un cuadrito
+;  nivel 2 -> 6 vueltas (6 x 0.05 = 0.3 segundos por cuadrito)
+;  nivel 3 -> 5 vueltas (5 x 0.05 = 0.25 segundos, un poco mas rapido)
+;Numero MAS GRANDE = patrullas MAS LENTAS
+;---------------------------------------------------------------------
+(define (espera-patrulla)
+  (cond
+    ((= nivel 2) 4)
+    (else 1)
+  )
+)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [M1] MAPAS DE LOS NIVELES (MATRICES)
+;★  Aqui se cambia como se ve cada parqueadero
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;MAPAS DE LOS NIVELES (matrices de 12 filas y 16 columnas)
+;Cada numero dice que hay en ese cuadrito:
+;  0 = piso (por aqui se puede andar)
+;  1 = carro parqueado (obstaculo)
+;  2 = pasto o jardinera (obstaculo)
+;  3 = puesto libre (la meta)
+;  4 = carril horizontal de la patrulla (se puede andar, pero cuidado)
+;  5 = carril vertical de la patrulla (solo en el nivel 3)
+;---------------------------------------------------------------------
+(define mapa-1
+  (vector
+   ;        0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15   <- columnas
+   (vector  2 2 2 2 2 2 2 2 2 2 2  2  2  2  2  2)   ;fila 0  (aqui van los textos de arriba)
+   (vector  2 1 1 1 1 1 1 1 1 1 3  1  1  1  1  2)   ;fila 1  (fila de carros de arriba, con el puesto libre)
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 2
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 3
+   (vector  2 2 2 2 2 2 2 2 2 2 2  2  2  0  0  2)   ;fila 4  (jardinera que tapa el camino)
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 5
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 6
+   (vector  2 0 0 1 1 1 1 0 0 1 1  1  1  0  0  2)   ;fila 7  (carros en la mitad)
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 8
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 9  (aqui empieza el carro rojo)
+   (vector  2 1 1 1 1 1 1 1 1 1 1  1  1  1  1  2)   ;fila 10 (fila de carros de abajo)
+   (vector  2 2 2 2 2 2 2 2 2 2 2  2  2  2  2  2)   ;fila 11
+  )
+)
+
+(define mapa-2
+  (vector
+   ;        0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15   <- columnas
+   (vector  2 2 2 2 2 2 2 2 2 2 2  2  2  2  2  2)   ;fila 0  (textos de arriba)
+   (vector  2 1 1 3 1 1 1 1 1 1 1  1  1  1  1  2)   ;fila 1  (el puesto libre esta a la izquierda)
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 2
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 3
+   (vector  2 0 0 2 2 2 2 2 2 2 2  2  2  2  2  2)   ;fila 4  (jardinera: solo se pasa por la izquierda)
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 5
+   (vector  2 4 4 4 4 4 4 4 4 4 4  4  4  4  4  2)   ;fila 6  (CARRIL de la patrulla)
+   (vector  2 1 1 1 1 1 1 1 1 1 1  1  0  0  0  2)   ;fila 7  (carros: solo se pasa por la derecha)
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 8
+   (vector  2 0 0 0 0 2 2 2 2 0 0  0  0  0  0  2)   ;fila 9  (aqui empieza el carro rojo, y hay una jardinera)
+   (vector  2 1 1 1 1 1 1 1 1 1 1  1  1  1  1  2)   ;fila 10 (fila de carros de abajo)
+   (vector  2 2 2 2 2 2 2 2 2 2 2  2  2  2  2  2)   ;fila 11
+  )
+)
+
+(define mapa-3
+  (vector
+   ;        0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15   <- columnas
+   (vector  2 2 2 2 2 2 2 2 2 2 2  2  2  2  2  2)   ;fila 0  (textos de arriba)
+   (vector  2 1 1 1 1 1 1 1 1 1 1  1  1  3  1  2)   ;fila 1  (el puesto libre esta a la derecha)
+   (vector  2 0 0 0 0 0 0 2 5 2 0  0  0  0  0  2)   ;fila 2  (columna 8 = carril VERTICAL)
+   (vector  2 0 0 0 0 0 0 0 5 0 0  0  0  0  0  2)   ;fila 3  (UNICO paso para cruzar a la derecha)
+   (vector  2 0 0 0 0 0 0 2 5 2 0  0  0  0  0  2)   ;fila 4
+   (vector  2 0 0 0 0 0 0 2 5 2 0  0  0  0  0  2)   ;fila 5
+   (vector  2 2 2 2 0 0 2 2 2 2 2  2  2  2  2  2)   ;fila 6  (jardinera: solo se sube por las columnas 4 y 5)
+   (vector  2 4 4 4 4 4 4 4 4 4 4  4  4  4  4  2)   ;fila 7  (carril HORIZONTAL)
+   (vector  2 1 1 1 1 1 1 1 1 0 0  1  1  1  1  2)   ;fila 8  (carros: solo se pasa por las columnas 9 y 10)
+   (vector  2 0 0 0 0 0 0 0 0 0 0  0  0  0  0  2)   ;fila 9  (aqui empieza el carro rojo)
+   (vector  2 1 1 1 1 1 1 1 1 1 1  1  1  1  1  2)   ;fila 10 (fila de carros de abajo)
+   (vector  2 2 2 2 2 2 2 2 2 2 2  2  2  2  2  2)   ;fila 11
+  )
+)
+
+
+;---------------------------------------------------------------------
+;MAPA DEL NIVEL: devuelve la matriz del nivel en el que va el jugador
+;---------------------------------------------------------------------
+(define (mapa-del-nivel)
+  (cond
+    ((= nivel 1) mapa-1)
+    ((= nivel 2) mapa-2)
+    (else mapa-3)
+  )
+)
+
+
+;---------------------------------------------------------------------
+;CELDA: dice que numero hay en la fila f y la columna c del mapa actual
+;Primero saca la fila f y despues, de esa fila, saca la columna c
+;---------------------------------------------------------------------
+(define (celda f c)
+  (vector-ref (vector-ref (mapa-del-nivel) f) c)
+)
+
+
+;---------------------------------------------------------------------
+;HAY PATRULLA?: la patrulla horizontal existe en los niveles 2 y 3
+;HAY PATRULLA VERTICAL?: la patrulla vertical solo existe en el nivel 3
+;---------------------------------------------------------------------
+(define (hay-patrulla?)
+  (>= nivel 2)
+)
+
+(define (hay-patrulla-v?)
+  (= nivel 3)
+)
+
+
+;---------------------------------------------------------------------
+;ESPERAR ENTER: se queda esperando hasta que el jugador presione ENTER
+;---------------------------------------------------------------------
+(define (esperar-enter)
+  (cond
+    ((equal? (key-value (get-key-press ventana)) #\return) (void))  ;Si la tecla fue ENTER, termina y el programa sigue
+    (else (esperar-enter))                                           ;Si fue otra tecla, vuelve a esperar (recursividad)
+  )
+)
+
+
+;---------------------------------------------------------------------
+;DIBUJAR IMAGEN: pone la imagen "imagenes/<nombre>.gif" en la posicion (x,y)
+;'gif/mask hace que la parte transparente del gif NO se pinte
+;(asi el carro se ve encima del piso sin un cuadro alrededor)
+;---------------------------------------------------------------------
+(define (dibujar-imagen nombre x y)
+  (((draw-pixmap-posn (string-append "imagenes/" nombre ".gif") 'gif/mask) ventana) (make-posn x y))
+)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [C1] CARRO ROJO (CARRO PRINCIPAL)
+;★  Su imagen esta en imagenes/carro-rojo-<direccion>.gif
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;CARRO ROJO: elige la imagen segun hacia donde mira
+;  'up -> carro-rojo-up.gif    'down  -> carro-rojo-down.gif
+;  'left -> carro-rojo-left.gif 'right -> carro-rojo-right.gif
+;symbol->string convierte 'up en "up" para poder pegarlo al nombre
+;---------------------------------------------------------------------
+(define (dibujar-carro-rojo f c direccion)
+  (dibujar-imagen (string-append "carro-rojo-" (symbol->string direccion)) (* c 50) (* f 50))
+)
+
+
+;---------------------------------------------------------------------
+;PATRULLA HORIZONTAL: se dibuja en su carril, mirando a la izquierda o a la derecha
+;PATRULLA VERTICAL: se dibuja en la columna 8, mirando arriba o abajo
+;---------------------------------------------------------------------
+(define (dibujar-patrulla c direccion)
+  (dibujar-imagen (string-append "patrulla-" (symbol->string direccion)) (* c 50) (* (fila-carril) 50))
+)
+
+(define (dibujar-patrulla-v f direccion)
+  (dibujar-imagen (string-append "patrulla-" (symbol->string direccion)) (* columna-carril-v 50) (* f 50))
+)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [C2] COLOR DE LOS CARROS PARQUEADOS
+;★  Columna par = azul, impar = naranja
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;COLOR DE LOS CARROS PARQUEADOS: en columna par azul, en impar naranja
+;---------------------------------------------------------------------
+(define (carro-parqueado c)
+  (cond
+    ((even? c) "carro-azul")
+    (else "carro-naranja")
+  )
+)
+
+
+;---------------------------------------------------------------------
+;DIBUJAR CELDA: dibuja un solo cuadrito del mapa segun su numero
+;La esquina del cuadrito esta en x = columna * 50, y = fila * 50
+;---------------------------------------------------------------------
+(define (dibujar-celda f c)
+  (cond
+    ((= (celda f c) 0) (dibujar-imagen "piso" (* c 50) (* f 50)))                 ;0 = PISO
+    ((= (celda f c) 1)                                                            ;1 = CARRO PARQUEADO
+     (begin
+       (dibujar-imagen "linea" (* c 50) (* f 50))                                 ;Puesto con lineas blancas
+       (dibujar-imagen (carro-parqueado c) (* c 50) (* f 50))                     ;Carro encima
+     ))
+    ((= (celda f c) 2) (dibujar-imagen "pasto" (* c 50) (* f 50)))                ;2 = PASTO
+    ((= (celda f c) 3) (dibujar-imagen "puesto" (* c 50) (* f 50)))               ;3 = PUESTO LIBRE
+    ((= (celda f c) 4) (dibujar-imagen "carril" (* c 50) (* f 50)))               ;4 = CARRIL HORIZONTAL
+    (else (dibujar-imagen "carril-v" (* c 50) (* f 50)))                          ;5 = CARRIL VERTICAL
+  )
+)
+
+
+;---------------------------------------------------------------------
+;DIBUJAR MAPA: recorre toda la matriz (recursividad, como en las figuras)
+;Va columna por columna; cuando termina una fila, pasa a la siguiente
+;---------------------------------------------------------------------
+(define (dibujar-mapa f c)
+  (cond
+    ((> f 11) (void))                                     ;Ya paso la ultima fila: termina
+    ((> c 15) (dibujar-mapa (+ f 1) 0))                   ;Termino la fila: baja a la siguiente y empieza en la columna 0
+    (else
+     (begin
+       (dibujar-celda f c)                                ;Dibuja este cuadrito
+       (dibujar-mapa f (+ c 1))                           ;Pasa al cuadrito de la derecha
+     ))
+  )
+)
+
+
+;---------------------------------------------------------------------
+;CONTADOR: muestra cuantos movimientos lleva el jugador
+;Primero tapa el numero viejo con un rectangulo y luego escribe el nuevo
+;---------------------------------------------------------------------
+(define (mostrar-movimientos movimientos)
+  (begin
+    ((draw-solid-rectangle ventana) (make-posn 300 10) 200 30 "dark green")                        ;Borra el numero anterior
+    ((draw-string ventana) (make-posn 345 30) (string-append "Movimientos: " (number->string movimientos)) "white")
+  )
+)
+
+
+;---------------------------------------------------------------------
+;MENSAJE: dibuja un cuadro blanco con tres textos en la mitad de la pantalla
+;Sirve para "chocaste" y "parqueaste"
+;---------------------------------------------------------------------
+(define (mensaje titulo color texto abajo)
+  (begin
+    ((draw-solid-rectangle ventana) (make-posn 200 220) 400 160 "white")     ;Cuadro blanco
+    ((draw-rectangle ventana) (make-posn 200 220) 400 160 "black")           ;Borde negro
+    ((draw-string ventana) (make-posn 330 270) titulo color)                 ;Titulo
+    ((draw-string ventana) (make-posn 240 310) texto "black")                ;Texto del medio
+    ((draw-string ventana) (make-posn 260 350) abajo "black")                ;Texto de abajo (que hacer despues)
+  )
+)
+
+
+;---------------------------------------------------------------------
+;PANTALLA 1: INICIO (es una sola imagen de 800 x 600)
+;---------------------------------------------------------------------
+(define (pantalla-inicio)
+  (begin
+    (dibujar-imagen "portada" 0 0)                                                  ;Imagen de portada
+    (esperar-enter)                                                                 ;Espera a que presionen ENTER
+  )
+)
+
+
+;---------------------------------------------------------------------
+;PANTALLA 2: INSTRUCCIONES
+;---------------------------------------------------------------------
+(define (pantalla-instrucciones)
+  (begin
+    (dibujar-imagen "portada" 0 0)                                                  ;La portada queda de fondo
+    ((draw-solid-rectangle ventana) (make-posn 150 70) 500 430 "white")             ;Cuadro blanco donde van las instrucciones
+    ((draw-rectangle ventana) (make-posn 150 70) 500 430 "black")                   ;Borde negro del cuadro
+    ((draw-string ventana) (make-posn 355 110) "INSTRUCCIONES" "red")               ;Titulo
+    ((draw-string ventana) (make-posn 180 160) "1. Lleva tu carro rojo hasta el puesto amarillo (P)." "black")
+    ((draw-string ventana) (make-posn 180 190) "2. Muevete con las flechas del teclado:" "black")
+    ((draw-string ventana) (make-posn 210 215) "arriba, abajo, izquierda y derecha." "black")
+    ((draw-string ventana) (make-posn 180 245) "3. Si chocas con un carro o con el pasto, pierdes" "black")
+    ((draw-string ventana) (make-posn 210 270) "y vuelves a empezar el nivel." "black")
+    ((draw-string ventana) (make-posn 180 300) "4. Si parqueas, pasas al siguiente nivel (son 3)." "black")
+    ((draw-string ventana) (make-posn 180 330) "5. En el nivel 2 una PATRULLA va y viene por el carril" "black")
+    ((draw-string ventana) (make-posn 210 355) "amarillo, y en el nivel 3 hay DOS. Si te tocan, chocas!" "black")
+    ((draw-string ventana) (make-posn 180 385) "6. Intenta parquear con pocos movimientos." "black")
+    ((draw-string ventana) (make-posn 290 460) "Presiona ENTER para jugar" "red")   ;Mensaje para seguir
+    (esperar-enter)                                                                 ;Espera a que presionen ENTER
+  )
+)
+
+
+;---------------------------------------------------------------------
+;TEXTO DE ARRIBA A LA DERECHA: cambia segun el nivel
+;---------------------------------------------------------------------
+(define (objetivo-del-nivel)
+  (cond
+    ((= nivel 1) "Parquea en el puesto amarillo")
+    ((= nivel 2) "Cuidado con la patrulla!")
+    (else "NIVEL FINAL: dos patrullas!")
+  )
+)
+
+
+;---------------------------------------------------------------------
+;EMPEZAR NIVEL: dibuja el parqueadero del nivel actual y arranca el juego
+;Sirve para cualquier nivel, porque todo depende de la variable nivel
+;---------------------------------------------------------------------
+(define (empezar-nivel)
+  (begin
+    (dibujar-mapa 0 0)                                                              ;Dibuja la matriz desde la fila 0, columna 0
+    ((draw-string ventana) (make-posn 20 30) (string-append "NIVEL " (number->string nivel)) "white") ;NIVEL 1, 2 o 3
+    ((draw-string ventana) (make-posn 580 30) (objetivo-del-nivel) "white")         ;Objetivo arriba a la derecha
+    (dibujar-carro-rojo 9 1 'up)                                                    ;Carro rojo en la fila 9, columna 1
+    (cond
+      ((hay-patrulla?) (dibujar-patrulla 1 'right))                                 ;Niveles 2 y 3: patrulla horizontal en la columna 1
+      (else (void))
+    )
+    (cond
+      ((hay-patrulla-v?) (dibujar-patrulla-v 2 'down))                              ;Nivel 3: patrulla vertical en la fila 2
+      (else (void))
+    )
+    (mostrar-movimientos 0)                                                         ;Contador en 0
+    (viewport-flush-input ventana)                                                  ;Borra teclas viejas que hayan quedado guardadas
+    (jugar 9 1 0 1 'right 2 'down 0)                                                ;Empieza el juego (ver JUGAR)
+  )
+)
+
+
+;---------------------------------------------------------------------
+;JUGAR: es el CICLO del juego. Cada vuelta:
+;  1. espera un ratico (pausa)
+;  2. mira si el jugador presiono una tecla (SIN quedarse esperando)
+;Datos que van pasando de vuelta en vuelta:
+;  f, c        = fila y columna del carro rojo
+;  movimientos = cuantos movimientos lleva
+;  pc, pd      = columna y direccion de la patrulla horizontal ('left o 'right)
+;  vf, vd      = fila y direccion de la patrulla vertical ('up o 'down)
+;  tiempo      = cuantas vueltas llevan las patrullas sin moverse
+;(en el nivel 1 no hay patrullas: esos datos pasan pero no se usan)
+;
+;OJO: en el nivel 1 se usaba get-key-press, que se QUEDA ESPERANDO una tecla.
+;Ahora se usa ready-key-press, que NO espera: si no hay tecla devuelve #f.
+;Asi las patrullas se pueden mover aunque el jugador no toque nada.
+;---------------------------------------------------------------------
+(define (jugar f c movimientos pc pd vf vd tiempo)
+  (begin
+    (sleep pausa)                                                                 ;Espera 0.05 segundos
+    (revisar-tecla (ready-key-press ventana) f c movimientos pc pd vf vd tiempo)  ;Mira si hay tecla
+  )
+)
+
+
+;---------------------------------------------------------------------
+;REVISAR TECLA: decide que hacer segun si se presiono algo o no
+;---------------------------------------------------------------------
+(define (revisar-tecla tecla f c movimientos pc pd vf vd tiempo)
+  (cond
+    ((equal? tecla #f) (mover-patrullas f c movimientos pc pd vf vd tiempo))  ;No presiono nada: solo corre el tiempo
+    (else
+     (begin
+       (viewport-flush-input ventana)                                         ;Borra las teclas repetidas (si deja la flecha presionada)
+       (mover (key-value tecla) f c movimientos pc pd vf vd tiempo)           ;Mueve el carro segun la tecla
+     ))
+  )
+)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [T1] TECLAS Y MOVIMIENTO DEL CARRO
+;★  Que hace cada flecha
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;MOVER: segun la flecha, calcula a que cuadrito quiere ir el carro
+;  arriba    = fila - 1      abajo   = fila + 1
+;  izquierda = columna - 1   derecha = columna + 1
+;---------------------------------------------------------------------
+(define (mover tecla f c movimientos pc pd vf vd tiempo)
+  (cond
+    ((equal? tecla 'up)    (intentar f c (- f 1) c 'up movimientos pc pd vf vd tiempo))      ;Flecha arriba
+    ((equal? tecla 'down)  (intentar f c (+ f 1) c 'down movimientos pc pd vf vd tiempo))    ;Flecha abajo
+    ((equal? tecla 'left)  (intentar f c f (- c 1) 'left movimientos pc pd vf vd tiempo))    ;Flecha izquierda
+    ((equal? tecla 'right) (intentar f c f (+ c 1) 'right movimientos pc pd vf vd tiempo))   ;Flecha derecha
+    (else (mover-patrullas f c movimientos pc pd vf vd tiempo))                              ;Otra tecla: no hace nada
+  )
+)
+
+
+;---------------------------------------------------------------------
+;CHOCA CON LA PATRULLA?: es verdad si hay patrulla y el carro rojo
+;esta en el mismo cuadrito que ella (fila del carril y columna pc)
+;CHOCA CON LA PATRULLA VERTICAL?: igual, pero con la columna 8 y la fila vf
+;---------------------------------------------------------------------
+(define (choca-con-patrulla? f c pc)
+  (and (hay-patrulla?) (= f (fila-carril)) (= c pc))
+)
+
+(define (choca-con-patrulla-v? f c vf)
+  (and (hay-patrulla-v?) (= c columna-carril-v) (= f vf))
+)
+
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [CH] CHOQUES
+;★  Que pasa cuando el carro toca algo (ver tambien [CH2])
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;INTENTAR: revisa que hay en el cuadrito nuevo (nf, nc) y decide
+;  una patrulla     -> CHOCA
+;  0, 4 o 5 (piso)  -> se mueve
+;  3 (puesto)       -> se mueve y GANA
+;  1 o 2            -> CHOCA
+;---------------------------------------------------------------------
+(define (intentar f c nf nc direccion movimientos pc pd vf vd tiempo)
+  (cond
+    ((choca-con-patrulla? nf nc pc) (chocaste))                           ;Se metio donde esta la patrulla horizontal
+    ((choca-con-patrulla-v? nf nc vf) (chocaste))                         ;Se metio donde esta la patrulla vertical
+    ((or (= (celda nf nc) 0) (= (celda nf nc) 4) (= (celda nf nc) 5))     ;Es piso o carril: se puede mover
+     (begin
+       (dibujar-celda f c)                                                ;Borra el carro: vuelve a pintar el cuadrito viejo
+       (dibujar-carro-rojo nf nc direccion)                               ;Dibuja el carro en el cuadrito nuevo
+       (mostrar-movimientos (+ movimientos 1))                            ;Actualiza el contador
+       (mover-patrullas nf nc (+ movimientos 1) pc pd vf vd tiempo)       ;Sigue el juego desde la nueva posicion
+     ))
+    ((= (celda nf nc) 3)                                                  ;Es el puesto libre: GANA
+     (begin
+       (dibujar-celda f c)                                                ;Borra el carro del cuadrito viejo
+       (dibujar-carro-rojo nf nc direccion)                               ;Dibuja el carro dentro del puesto
+       (ganaste (+ movimientos 1))                                        ;Muestra el mensaje de victoria
+     ))
+    (else (chocaste))                                                     ;Es un carro o pasto: CHOCA
+  )
+)
+
+
+;---------------------------------------------------------------------
+;MOVER PATRULLAS: cuenta el tiempo y, cuando les toca, mueve las patrullas
+;---------------------------------------------------------------------
+(define (mover-patrullas f c movimientos pc pd vf vd tiempo)
+  (cond
+    ((not (hay-patrulla?)) (jugar f c movimientos pc pd vf vd tiempo))              ;Nivel sin patrullas: sigue el ciclo
+    ((< tiempo (espera-patrulla)) (jugar f c movimientos pc pd vf vd (+ tiempo 1))) ;Todavia no les toca: suma 1 al tiempo
+    (else (avanzar-patrulla f c movimientos pc (nueva-direccion pc pd) vf vd))      ;Ya les toca: avanza la horizontal
+  )
+)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [P2] DONDE SE DEVUELVEN LAS PATRULLAS
+;★  Puntas del carril horizontal y vertical
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;NUEVA DIRECCION (horizontal): si llego a una punta del carril, se devuelve
+;  columna 14 yendo a la derecha   -> ahora va a la izquierda
+;  columna 1  yendo a la izquierda -> ahora va a la derecha
+;---------------------------------------------------------------------
+(define (nueva-direccion pc pd)
+  (cond
+    ((and (equal? pd 'right) (= pc 14)) 'left)
+    ((and (equal? pd 'left) (= pc 1)) 'right)
+    (else pd)                                                             ;Si no esta en una punta, sigue igual
+  )
+)
+
+
+;---------------------------------------------------------------------
+;NUEVA DIRECCION VERTICAL: el carril vertical va de la fila 2 a la fila 5
+;  fila 5 yendo hacia abajo  -> ahora va hacia arriba
+;  fila 2 yendo hacia arriba -> ahora va hacia abajo
+;---------------------------------------------------------------------
+(define (nueva-direccion-v vf vd)
+  (cond
+    ((and (equal? vd 'down) (= vf 5)) 'up)
+    ((and (equal? vd 'up) (= vf 2)) 'down)
+    (else vd)                                                             ;Si no esta en una punta, sigue igual
+  )
+)
+
+
+;---------------------------------------------------------------------
+;SIGUIENTE COLUMNA y SIGUIENTE FILA: a donde va cada patrulla
+;---------------------------------------------------------------------
+(define (siguiente-columna pc pd)
+  (cond
+    ((equal? pd 'right) (+ pc 1))
+    (else (- pc 1))
+  )
+)
+
+(define (siguiente-fila vf vd)
+  (cond
+    ((equal? vd 'down) (+ vf 1))
+    (else (- vf 1))
+  )
+)
+
+
+;---------------------------------------------------------------------
+;AVANZAR PATRULLA (horizontal): la borra, la dibuja un cuadrito adelante
+;y revisa si atropello al carro rojo. En el nivel 3, despues le toca
+;moverse a la patrulla vertical; en el nivel 2, sigue el ciclo.
+;---------------------------------------------------------------------
+(define (avanzar-patrulla f c movimientos pc pd vf vd)
+  (begin
+    (dibujar-celda (fila-carril) pc)                                      ;Borra la patrulla (pinta el carril otra vez)
+    (dibujar-patrulla (siguiente-columna pc pd) pd)                       ;La dibuja en el cuadrito siguiente
+    (cond
+      ((choca-con-patrulla? f c (siguiente-columna pc pd)) (chocaste))    ;Le pego al carro rojo: CHOCA
+      ((hay-patrulla-v?)                                                  ;Nivel 3: ahora se mueve la vertical
+       (avanzar-patrulla-v f c movimientos (siguiente-columna pc pd) pd vf (nueva-direccion-v vf vd)))
+      (else (jugar f c movimientos (siguiente-columna pc pd) pd vf vd 0)) ;Sigue el ciclo con el tiempo en 0
+    )
+  )
+)
+
+
+;---------------------------------------------------------------------
+;AVANZAR PATRULLA VERTICAL: igual que la horizontal, pero sube o baja
+;---------------------------------------------------------------------
+(define (avanzar-patrulla-v f c movimientos pc pd vf vd)
+  (begin
+    (dibujar-celda vf columna-carril-v)                                   ;Borra la patrulla vertical
+    (dibujar-patrulla-v (siguiente-fila vf vd) vd)                        ;La dibuja en la fila siguiente
+    (cond
+      ((choca-con-patrulla-v? f c (siguiente-fila vf vd)) (chocaste))     ;Le pego al carro rojo: CHOCA
+      (else (jugar f c movimientos pc pd (siguiente-fila vf vd) vd 0))    ;Sigue el ciclo con el tiempo en 0
+    )
+  )
+)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [G1] GANAR Y PASAR DE NIVEL
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;GANASTE: suma los movimientos al total y
+;  - si estaba en el nivel 1 o 2: pasa al siguiente nivel
+;  - si estaba en el nivel 3: muestra la pantalla final
+;---------------------------------------------------------------------
+(define (ganaste movimientos)
+  (begin
+    (set! total (+ total movimientos))                                    ;Guarda los movimientos de este nivel
+    (cond
+      ((< nivel 3)
+       (begin
+         (mensaje "PARQUEASTE!" "dark green"
+                  (string-append "Nivel " (number->string nivel) " superado en "
+                                 (number->string movimientos) " movimientos")
+                  (string-append "Presiona ENTER para ir al nivel " (number->string (+ nivel 1))))
+         (esperar-enter)                                                  ;Espera ENTER
+         (set! nivel (+ nivel 1))                                         ;Sube un nivel
+         (empezar-nivel)                                                  ;Arranca el nuevo nivel
+       ))
+      (else (pantalla-final))                                             ;Gano el nivel 3: termino el juego
+    )
+  )
+)
+
+
+;---------------------------------------------------------------------
+;PANTALLA FINAL: felicita al jugador y muestra el total de movimientos
+;---------------------------------------------------------------------
+(define (pantalla-final)
+  (begin
+    (dibujar-imagen "portada" 0 0)                                                  ;La portada queda de fondo
+    ((draw-solid-rectangle ventana) (make-posn 200 170) 400 240 "white")            ;Cuadro blanco
+    ((draw-rectangle ventana) (make-posn 200 170) 400 240 "black")                  ;Borde negro
+    ((draw-string ventana) (make-posn 340 215) "FELICITACIONES!" "dark green")
+    ((draw-string ventana) (make-posn 270 255) "Parqueaste en los 3 niveles del juego." "black")
+    ((draw-string ventana) (make-posn 300 290)
+                           (string-append "Movimientos en total: " (number->string total)) "black")
+    (dibujar-imagen "carro-rojo-up" 375 310)                                        ;Carro rojo de adorno
+    ((draw-string ventana) (make-posn 270 390) "Presiona ENTER para volver al inicio" "red")
+    (esperar-enter)                                                                 ;Espera ENTER
+    (principal)                                                                     ;Vuelve a empezar todo
+  )
+)
+
+
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+;★  [CH2] CHOCASTE: REPETIR EL NIVEL
+;★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
+
+;---------------------------------------------------------------------
+;CHOCASTE: muestra el mensaje y repite el MISMO nivel en el que iba
+;---------------------------------------------------------------------
+(define (chocaste)
+  (begin
+    (mensaje "CHOCASTE!" "red" "Te estrellaste. Vuelve a intentarlo" "Presiona ENTER para repetir el nivel")
+    (esperar-enter)                                                       ;Espera ENTER
+    (empezar-nivel)                                                       ;Repite el nivel (nivel no cambia)
+  )
+)
+
+
+;---------------------------------------------------------------------
+;PRINCIPAL: controla el orden del juego
+;---------------------------------------------------------------------
+(define (principal)
+  (begin
+    (set! nivel 1)                                                        ;Siempre se empieza en el nivel 1
+    (set! total 0)                                                        ;Y con el total de movimientos en 0
+    (pantalla-inicio)                                                     ;1. Muestra el inicio
+    (pantalla-instrucciones)                                              ;2. Muestra las instrucciones
+    (empezar-nivel)                                                       ;3. Arranca el nivel 1
+  )
+)
+
+(principal)                                                               ;Arranca el juego
