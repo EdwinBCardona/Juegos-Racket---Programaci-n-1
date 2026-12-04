@@ -1,0 +1,280 @@
+;Proyecto final de programación 1: Juego de Cartas
+
+;Libreria
+(require (lib "graphics.ss" "graphics"))
+(open-graphics)
+
+
+;Definición de pantalla
+(define largo 800)
+(define ancho 550)
+
+
+(define ventana (open-viewport "Four Colors" 800 550))
+
+; --- 1. Función que dibuja los elementos visuales del menú ---
+(define (dibujar-menu)
+  ; Fondo naranja/rojo
+  ((draw-solid-rectangle ventana) (make-posn 0 0) 800 550 "orangered")
+  
+  ; Logo central
+  ((draw-solid-ellipse ventana) (make-posn 220 90) 360 180 "white")
+  ((draw-solid-ellipse ventana) (make-posn 230 100) 340 160 "black")
+  
+  ; Nombre del juego
+  ((draw-string ventana) (make-posn 345 185) "FOUR COLORS" "yellow")
+  
+  ; Botón "JUGAR"
+  ((draw-solid-rectangle ventana) (make-posn 310 330) 180 60 "limegreen")
+  ((draw-rectangle ventana) (make-posn 310 330) 180 60 "white")
+  ((draw-string ventana) (make-posn 375 365) "JUGAR" "white"))
+
+
+; --- 2. Función recursiva que espera el clic dentro del botón ---
+(define (esperar-inicio)
+  (define clic (get-mouse-click ventana))
+  (define x (posn-x (mouse-click-posn clic)))
+  (define y (posn-y (mouse-click-posn clic)))
+  
+  ; Verificación de click
+  (if (and (>= x 310) (<= x 490)
+           (>= y 330) (<= y 390))
+      (begin
+        ((clear-viewport ventana)) ; Limpia la pantalla de inicio
+        ; Aquí llamas a la función de tu tablero de juego, por ejemplo:
+        ; (iniciar-tablero)
+        ((draw-string ventana) (make-posn 300 275) "¡CARGANDO TABLERO!" "black")
+        (sleep 2)
+        ((draw-string ventana) (make-posn 300 275) "¡CARGANDO TABLERO!" "white")
+        )
+      ; Si hizo clic fuera del botón, sigue esperando recursivamente
+      (esperar-inicio)))
+
+(dibujar-menu)
+(esperar-inicio)
+
+;((draw-pixmap ventana) "Assets/Fondo.png" (make-posn 0 0))
+((draw-solid-rectangle ventana) (make-posn 0 0) largo ancho "orange")
+((draw-solid-ellipse ventana) (make-posn 280 155) 240 240 "yellow")
+
+;Visualización de Cartas
+(define mazo
+  (vector
+   ; --- AMARILLAS (Índices 0 al 11) ---
+   "Assets/amarilla0.png" "Assets/amarilla1.png" "Assets/amarilla2.png" "Assets/amarilla3.png"
+   "Assets/amarilla4.png" "Assets/amarilla5.png" "Assets/amarilla6.png" "Assets/amarilla7.png"
+   "Assets/amarilla8.png" "Assets/amarilla9.png" "Assets/amarillacancelar.png" "Assets/amarillareversa.png"
+   
+   ; --- AZULES (Índices 12 al 23) ---
+   "Assets/azul0.png" "Assets/azul1.png" "Assets/azul2.png" "Assets/azul3.png"
+   "Assets/azul4.png" "Assets/azul5.png" "Assets/azul6.png" "Assets/azul7.png"
+   "Assets/azul8.png" "Assets/azul9.png" "Assets/azulcancelar.png" "Assets/azulreversa.png"
+   
+   ; --- ROJAS (Índices 24 al 35) ---
+   "Assets/roja0.png" "Assets/roja1.png" "Assets/roja2.png" "Assets/roja3.png"
+   "Assets/roja4.png" "Assets/roja5.png" "Assets/roja6.png" "Assets/roja7.png"
+   "Assets/roja8.png" "Assets/roja9.png" "Assets/rojacancelar.png" "Assets/rojareversa.png"
+   
+   ; --- VERDES (Índices 36 al 47) ---
+   "Assets/verde0.png" "Assets/verde1.png" "Assets/verde2.png" "Assets/verde3.png"
+   "Assets/verde4.png" "Assets/verde5.png" "Assets/verde6.png" "Assets/verde7.png"
+   "Assets/verde8.png" "Assets/verde9.png" "Assets/verdecancelar.png" "Assets/verdereversa.png"
+
+   ; --- CARTA UNO (Índice 48) ---
+   "Assets/uno.png"))
+
+
+;____________________________________________________________________________________________;
+
+; Vector de 7 cartas para el jugador 1 (inicia vacío con -1)
+(define mano-j1 (make-vector 7 -1))
+
+; Vector de 7 cartas para el jugador 2 (inicia vacío con -1)
+(define mano-j2 (make-vector 7 -1))
+
+; Función recursiva para repartir 7 cartas aleatorias al iniciar
+(define (repartir-mano vector-mano i)
+  (if (< i (vector-length vector-mano))
+      (begin
+        (vector-set! vector-mano i (random 48))
+        (repartir-mano vector-mano (+ i 1)))
+      (void)))
+
+; Función recursiva para dibujar las cartas de la mano en la parte inferior
+(define (dibujar-mano-j1 vector-mano i x)
+  (if (< i (vector-length vector-mano))
+      (begin
+        ; Solo dibuja si la posición tiene una carta válida (diferente de -1)
+        (if (not (= (vector-ref vector-mano i) -1))
+            ((draw-pixmap ventana)
+             (vector-ref mazo (vector-ref vector-mano i))
+             (make-posn x 410))
+            (void))
+        ; Avanza al siguiente índice y desplaza X 65px a la derecha
+        (dibujar-mano-j1 vector-mano (+ i 1) (+ x 65)))
+      (void)))
+
+(repartir-mano mano-j1 0)
+(dibujar-mano-j1 mano-j1 0 180)
+
+;____________________________________________________________________________________________;
+
+
+
+;Funcion recursiva para dibujar las cartas de la mano en la parte superior (Oponente)
+(define (dibujar-mano-j2 vector-mano i x)
+  (if (< i (vector-length vector-mano))
+      (begin
+        (if (not (= (vector-ref vector-mano i) -1))
+            ((draw-pixmap ventana) "Assets/uno.png" (make-posn x 30))
+            (void))
+        (dibujar-mano-j2 vector-mano (+ i 1) (+ x 65)))
+      (void)))
+(repartir-mano mano-j2 0)
+(dibujar-mano-j2 mano-j2 0 180)
+
+
+;____________________________________________________________________________________________;
+
+
+;Cartas del mazo y del centro
+(define carta-centro (random 48))
+
+(define (dibujar-centro)
+  ; Mazo de robo a la izquierda del círculo
+  ((draw-pixmap ventana) "Assets/uno.png" (make-posn 180 220))
+  ; Carta activa en el centro sobre el círculo
+  ((draw-pixmap ventana) (vector-ref mazo carta-centro) (make-posn 365 220)))
+
+(dibujar-centro)
+
+(define (robar-carta-en-vector vec i nueva-carta)
+  (if (< i (vector-length vec))
+      (if (= (vector-ref vec i) -1)
+          (vector-set! vec i nueva-carta)
+          (robar-carta-en-vector vec (+ i 1) nueva-carta))
+      (void)))
+
+;--------------------------PARAMETROS DEL JUEGO--------------------------;
+
+;Función que define el estado del juego inicial
+(define carta-centro (random 48))
+(define turno 1)
+
+
+;Función que dibuja el tablero
+(define (dibujar-tablero)
+  ; 1. Fondo y círculo central
+  ((draw-solid-rectangle ventana) (make-posn 0 0) largo ancho "orange")
+  ((draw-solid-ellipse ventana) (make-posn 340 215) 120 120 "yellow")
+  
+  ; 2. Mazo de robo (izquierda) y carta activa (centro)
+  ((draw-pixmap ventana) "Assets/uno.png" (make-posn 180 220))
+  ((draw-pixmap ventana) (vector-ref mazo carta-centro) (make-posn 365 220))
+  
+  ; 3. Manos de ambos jugadores
+  (dibujar-mano-j1 mano-j1 0 180)
+  (dibujar-mano-j2 mano-j2 0 180))
+
+
+;Función que define la validez de la jugada
+(define (carta-valida? carta-jugada carta-actual)
+  (or (= (quotient carta-jugada 12) (quotient carta-actual 12))
+      (= (remainder carta-jugada 12) (remainder carta-actual 12))))
+
+
+;Usar la carta valida y aplicar los dichos efectos
+(define (jugar-carta vec indice-slot)
+  (define carta-usada (vector-ref vec indice-slot))
+  (define tipo-accion (remainder carta-usada 12))
+  (set! carta-centro carta-usada)
+  (vector-set! vec indice-slot -1)
+  (if (or (= tipo-accion 10) (= tipo-accion 11))
+      (set! turno turno) ; Mantiene el turno actual (salta al rival)
+      (if (= turno 1)
+          (set! turno 2)
+          (set! turno 1))))
+
+
+;Función para robar carta del mazo
+(define (insertar-carta vec i nueva-carta)
+  (if (< i (vector-length vec))
+      (if (= (vector-ref vec i) -1)
+          (vector-set! vec i nueva-carta)
+          (insertar-carta vec (+ i 1) nueva-carta))
+      (void)))
+
+(define (robar-del-mazo vec)
+  (insertar-carta vec 0 (random 48))
+  (if (= turno 1)
+      (set! turno 2)
+      (set! turno 1)))
+
+
+;Función que define el click en las cartas
+(define (buscar-indice-mano x y i x-actual)
+  (if (< i (vector-length mano-j1))
+      (if (and (>= y 410) (<= y 515)
+               (not (= (vector-ref mano-j1 i) -1))
+               (>= x x-actual) (<= x (+ x-actual 65)))
+          i
+          (buscar-indice-mano x y (+ i 1) (+ x-actual 65)))
+      -1))
+
+(define (procesar-clic-j1)
+  (define clic (get-mouse-click ventana))
+  (define x (posn-x (mouse-click-posn clic)))
+  (define y (posn-y (mouse-click-posn clic)))
+  (define slot (buscar-indice-mano x y 0 180))
+  (if (not (= slot -1))
+      ; Clic sobre una carta de mano-j1
+      (if (carta-valida? (vector-ref mano-j1 slot) carta-centro)
+          (jugar-carta mano-j1 slot)
+          (procesar-clic-j1)) ; Si no es válida, espera otro clic
+      ; Si no fue una carta, revisar si fue el mazo de robo
+      (if (and (>= x 180) (<= x 250) (>= y 220) (<= y 325))
+          (robar-del-mazo mano-j1)
+          (procesar-clic-j1))))
+
+
+
+;Función para turno del oponente
+(define (buscar-jugada-j2 i)
+  (if (< i (vector-length mano-j2))
+      (if (and (not (= (vector-ref mano-j2 i) -1))
+               (carta-valida? (vector-ref mano-j2 i) carta-centro))
+          i
+          (buscar-jugada-j2 (+ i 1)))
+      -1))
+
+(define (turno-oponente)
+  (define slot (buscar-jugada-j2 0))
+  (sleep 1)
+  (if (not (= slot -1))
+      (jugar-carta mano-j2 slot)
+      (robar-del-mazo mano-j2)))
+
+
+;Función que define la condición de victoria y el bucle del juego
+(define (sin-cartas? vec i)
+  (if (< i (vector-length vec))
+      (if (= (vector-ref vec i) -1)
+          (sin-cartas? vec (+ i 1))
+          #f)
+      #t))
+
+(define (ciclo-juego)
+  (dibujar-tablero)
+  (cond
+    ((sin-cartas? mano-j1 0)
+     ((draw-string ventana) (make-posn 330 140) "¡GANASTE!" "white"))
+    ((sin-cartas? mano-j2 0)
+     ((draw-string ventana) (make-posn 310 140) "¡GANO EL OPONENTE!" "white"))
+    (else
+     (if (= turno 1)
+         (procesar-clic-j1)
+         (turno-oponente))
+     (ciclo-juego))))
+
+
+(ciclo-juego)
